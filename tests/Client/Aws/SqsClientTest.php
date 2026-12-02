@@ -40,7 +40,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $client->setValidator($this->getValidatorMock(false));
 
         $this->assertEquals([
-            'Messages' => [$snsMessage]
+            'Messages' => []
         ], $client->receive());
     }
 
