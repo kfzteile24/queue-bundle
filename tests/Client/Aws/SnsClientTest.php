@@ -42,7 +42,8 @@ class SnsClientTest extends \PHPUnit_Framework_TestCase
             ->with([
                 'Message' => json_encode($message),
                 'TopicArn' => $resource
-            ]);
+            ])
+            ->willReturn(new \Aws\Result([]));
 
         $awsClient->expects($this->once())
             ->method('arbitrary');

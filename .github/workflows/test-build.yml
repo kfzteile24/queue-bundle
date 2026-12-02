@@ -16,4 +16,4 @@ jobs:
           mkdir -pv /home/${USER}/.composer
           echo "{\"github-oauth\": {\"github.com\": \"${{ secrets.GITHUB_TOKEN }}\"}}" > /home/${USER}/.composer/auth.json
           composer install --no-scripts --no-security-blocking
-          php -d error_reporting="E_ALL & ~E_DEPRECATED" vendor/bin/phpunit
+          AWS_SUPPRESS_PHP_DEPRECATION_WARNING=true php -d error_reporting="E_ALL & ~E_DEPRECATED" vendor/bin/phpunit
