@@ -5,6 +5,7 @@ namespace Kfz24\QueueBundle\Tests\Client\Aws;
 use Aws\AwsClient;
 use Aws\Result;
 use Aws\Sns\MessageValidator;
+use JMS\Serializer\SerializerInterface;
 use Kfz24\QueueBundle\Client\Aws\SqsClient;
 
 class SqsClientTest extends \PHPUnit_Framework_TestCase
@@ -22,7 +23,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $snsMessage = $this->getSnsMessage(self::MESSAGE_CONTENT);
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$this->getSqsMessage($snsMessage)]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->setValidator($this->getValidatorMock(true));
 
         $this->assertEquals([
@@ -35,7 +36,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $snsMessage = $this->getSqsMessage($this->getSnsMessage(self::MESSAGE_CONTENT));
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$snsMessage]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->setValidator($this->getValidatorMock(false));
 
         $this->assertEquals([
@@ -48,7 +49,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $snsMessage = $this->getSqsMessage($this->getSnsMessage(self::MESSAGE_CONTENT));
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$snsMessage]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
 
         $this->assertEquals([
             'Messages' => [$snsMessage]
@@ -60,7 +61,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $sqsMessage = $this->getSqsMessage(self::MESSAGE_CONTENT);
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$sqsMessage]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
 
         $this->assertEquals([
             'Messages' => [$sqsMessage]
@@ -73,7 +74,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $sqsMessage = $this->getSqsMessage(self::MESSAGE_CONTENT);
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$sqsMessage, $this->getSqsMessage($snsMessage)]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->setValidator($this->getValidatorMock(true));
 
         $this->assertEquals([
@@ -94,7 +95,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
                 'QueueUrl' => self::RESOURCE
             ]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->send($message);
     }
 
@@ -110,7 +111,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
                 'QueueUrl' => self::RESOURCE
             ]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->send(self::MESSAGE_CONTENT);
     }
 
@@ -127,7 +128,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
                 'QueueUrl' => self::RESOURCE
             ], $message));
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->send($message);
     }
 
@@ -146,7 +147,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
             ->method('sendMessage')
             ->with($message);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->send($message);
     }
 

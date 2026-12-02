@@ -22,6 +22,7 @@ class Kfz24QueueExtensionTest extends \PHPUnit_Framework_TestCase
     public function setUp()
     {
         $this->container = new ContainerBuilder();
+        $this->container->set('jms_serializer.serializer', $this->getMockBuilder(\JMS\Serializer\SerializerInterface::class)->getMock());
         $this->extension = new Kfz24QueueExtension();
     }
 
