@@ -9,8 +9,7 @@ jobs:
       - uses: actions/checkout@v2
       - name: Run Unit Tests
         run: |
-          echo ${{ secrets.GH_TOKEN }}
           mkdir -pv /home/${USER}/.composer
-          echo "{\"github-oauth\": {\"github.com\": \"${{ secrets.GH_TOKEN }}\"}}" > /home/${USER}/.composer/auth.json
+          echo "{\"github-oauth\": {\"github.com\": \"${{ secrets.GITHUB_TOKEN }}\"}}" > /home/${USER}/.composer/auth.json
           composer install --no-scripts --ignore-platform-reqs --no-security-blocking  # ignore-reqs because we run on bare ubuntu and we do not care about vendor dependencies here
           vendor/bin/phpunit
