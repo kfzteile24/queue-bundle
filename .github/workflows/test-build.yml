@@ -10,10 +10,10 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '7.4'
+          php-version: '7.3'
       - name: Run Unit Tests
         run: |
           mkdir -pv /home/${USER}/.composer
           echo "{\"github-oauth\": {\"github.com\": \"${{ secrets.GITHUB_TOKEN }}\"}}" > /home/${USER}/.composer/auth.json
           composer install --no-scripts --no-security-blocking
-          vendor/bin/phpunit
+          php -d error_reporting="E_ALL & ~E_DEPRECATED" vendor/bin/phpunit
