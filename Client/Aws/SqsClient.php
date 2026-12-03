@@ -208,9 +208,11 @@ class SqsClient extends AbstractAwsClient
                             );
                         } catch (\Aws\S3\Exception\S3Exception $exception) {
                             if ($exception->getAwsErrorCode() === 'NoSuchKey' || $exception->getStatusCode() === 404) {
-                                $this->deleteMessage([
-                                    self::RECEIPT_HANDLE => $message[self::RECEIPT_HANDLE],
-                                ]);
+                                $this->deleteMessage(
+                                    [
+                                        self::RECEIPT_HANDLE => $message[self::RECEIPT_HANDLE],
+                                    ]
+                                );
                                 continue;
                             }
 
@@ -307,9 +309,9 @@ class SqsClient extends AbstractAwsClient
         $result = parent::deleteMessageBatch($args);
 
         foreach ($result->get('Successful') ?? [] as $successfulEntry) {
-            $id = $successfulEntry['Id'] ?? null;
-            if ($id !== null && isset($s3ReceiptHandlesById[$id])) {
-                $this->largePayloadMessageExtension->deleteMessageFromS3($s3ReceiptHandlesById[$id]);
+            $entryId = $successfulEntry['Id'] ?? null;
+            if ($entryId !== null && isset($s3ReceiptHandlesById[$entryId])) {
+                $this->largePayloadMessageExtension->deleteMessageFromS3($s3ReceiptHandlesById[$entryId]);
             }
         }
 

@@ -21,7 +21,9 @@ class MockClient implements ClientInterface
      * @param MockNoopAdapter $client
      * @param string|null     $resource
      */
-    public function __construct(MockNoopAdapter $client, $resource = null)
+
+
+    public function __construct(MockNoopAdapter $client, $resource=null)
     {
         $this->client = $client;
         $this->resource = $resource;

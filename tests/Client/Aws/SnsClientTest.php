@@ -39,10 +39,12 @@ class SnsClientTest extends \PHPUnit_Framework_TestCase
 
         $awsClient->expects($this->once())
             ->method('publish')
-            ->with([
-                'Message' => json_encode($message),
-                'TopicArn' => $resource
-            ])
+            ->with(
+                [
+                    'Message' => json_encode($message),
+                    'TopicArn' => $resource
+                ]
+            )
             ->willReturn(new \Aws\Result([]));
 
         $awsClient->expects($this->once())
