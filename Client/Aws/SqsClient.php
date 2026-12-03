@@ -196,28 +196,9 @@ class SqsClient extends AbstractAwsClient
                 }
 
                 if ($this->largePayloadMessageExtension !== null) {
-                    $messageS3Pointer = $this->largePayloadMessageExtension
-                        ->messageS3PointerFromMessageBody(json_decode($message[self::BODY], true));
-
-                    if ($messageS3Pointer !== null) {
-                        try {
-                            $message[self::BODY] = $this->largePayloadMessageExtension->fetchMessageFromS3($messageS3Pointer);
-                            $message[self::RECEIPT_HANDLE] = $this->largePayloadMessageExtension->embedS3PointerInReceiptHandle(
-                                $message[self::RECEIPT_HANDLE],
-                                $messageS3Pointer
-                            );
-                        } catch (\Aws\S3\Exception\S3Exception $exception) {
-                            if ($exception->getAwsErrorCode() === 'NoSuchKey' || $exception->getStatusCode() === 404) {
-                                $this->deleteMessage(
-                                    [
-                                        self::RECEIPT_HANDLE => $message[self::RECEIPT_HANDLE],
-                                    ]
-                                );
-                                continue;
-                            }
-
-                            throw $exception;
-                        }
+                    $message = $this->resolveLargePayloadMessage($message);
+                    if ($message === null) {
+                        continue;
                     }
                 }
 
@@ -308,14 +289,64 @@ class SqsClient extends AbstractAwsClient
         /** @noinspection PhpUndefinedMethodInspection */
         $result = parent::deleteMessageBatch($args);
 
+        $this->deleteSuccessfulS3Messages($result, $s3ReceiptHandlesById);
+
+        return $result;
+    }
+
+
+    /**
+     * @param array $message
+     *
+     * @return array|null
+     */
+    private function resolveLargePayloadMessage(array $message): ?array
+    {
+        $messageS3Pointer = $this->largePayloadMessageExtension
+            ->messageS3PointerFromMessageBody(json_decode($message[self::BODY], true));
+
+        if ($messageS3Pointer === null) {
+            return $message;
+        }
+
+        try {
+            $message[self::BODY] = $this->largePayloadMessageExtension->fetchMessageFromS3($messageS3Pointer);
+            $message[self::RECEIPT_HANDLE] = $this->largePayloadMessageExtension->embedS3PointerInReceiptHandle(
+                $message[self::RECEIPT_HANDLE],
+                $messageS3Pointer
+            );
+        } catch (\Aws\S3\Exception\S3Exception $exception) {
+            if ($exception->getAwsErrorCode() === 'NoSuchKey' || $exception->getStatusCode() === 404) {
+                $this->deleteMessage(
+                    [
+                        self::RECEIPT_HANDLE => $message[self::RECEIPT_HANDLE],
+                    ]
+                );
+
+                return null;
+            }
+
+            throw $exception;
+        }
+
+        return $message;
+    }
+
+
+    /**
+     * @param \Aws\Result $result
+     * @param array       $s3ReceiptHandlesById
+     *
+     * @return void
+     */
+    private function deleteSuccessfulS3Messages(\Aws\Result $result, array $s3ReceiptHandlesById): void
+    {
         foreach ($result->get('Successful') ?? [] as $successfulEntry) {
             $entryId = $successfulEntry['Id'] ?? null;
             if ($entryId !== null && isset($s3ReceiptHandlesById[$entryId])) {
                 $this->largePayloadMessageExtension->deleteMessageFromS3($s3ReceiptHandlesById[$entryId]);
             }
         }
-
-        return $result;
     }
 
     /**
