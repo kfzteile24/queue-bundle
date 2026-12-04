@@ -4,6 +4,7 @@ namespace Kfz24\QueueBundle\Tests\Client\Aws;
 
 use Aws\AwsClient;
 use Aws\AwsClientInterface;
+use JMS\Serializer\SerializerInterface;
 use Kfz24\QueueBundle\Client\Aws\SnsClient;
 
 class SnsClientTest extends \PHPUnit_Framework_TestCase
@@ -19,7 +20,8 @@ class SnsClientTest extends \PHPUnit_Framework_TestCase
             ->disableOriginalConstructor()
             ->getMock();
 
-        $client = new SnsClient($awsClient, 'some:topic:arn');
+        $serializer = $this->getMockBuilder(SerializerInterface::class)->getMock();
+        $client = new SnsClient($awsClient, $serializer, 'some:topic:arn');
         $client->receive(['some' => 'argument']);
     }
 
@@ -37,10 +39,13 @@ class SnsClientTest extends \PHPUnit_Framework_TestCase
 
         $awsClient->expects($this->once())
             ->method('publish')
-            ->with([
-                'Message' => json_encode($message),
-                'TopicArn' => $resource
-            ]);
+            ->with(
+                [
+                    'Message' => json_encode($message),
+                    'TopicArn' => $resource
+                ]
+            )
+            ->willReturn(new \Aws\Result([]));
 
         $awsClient->expects($this->once())
             ->method('arbitrary');
@@ -52,7 +57,8 @@ class SnsClientTest extends \PHPUnit_Framework_TestCase
                 'some' => 'argument'
             ]);
 
-        $client = new SnsClient($awsClient, $resource);
+        $serializer = $this->getMockBuilder(SerializerInterface::class)->getMock();
+        $client = new SnsClient($awsClient, $serializer, $resource);
 
         $client->send($message);
         $client->arbitrary();

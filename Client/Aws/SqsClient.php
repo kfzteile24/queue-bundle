@@ -196,15 +196,9 @@ class SqsClient extends AbstractAwsClient
                 }
 
                 if ($this->largePayloadMessageExtension !== null) {
-                    $messageS3Pointer = $this->largePayloadMessageExtension
-                        ->messageS3PointerFromMessageBody(json_decode($message[self::BODY], true));
-
-                    if ($messageS3Pointer !== null) {
-                        $message[self::BODY] = $this->largePayloadMessageExtension->fetchMessageFromS3($messageS3Pointer);
-                        $message[self::RECEIPT_HANDLE] = $this->largePayloadMessageExtension->embedS3PointerInReceiptHandle(
-                            $message[self::RECEIPT_HANDLE],
-                            $messageS3Pointer
-                        );
+                    $message = $this->resolveLargePayloadMessage($message);
+                    if ($message === null) {
+                        continue;
                     }
                 }
 
@@ -232,6 +226,7 @@ class SqsClient extends AbstractAwsClient
         }
 
         $originalReceipts = [];
+        $s3ReceiptHandlesById = [];
 
         foreach ($args[self::ENTRIES] as $receipt) {
             if (!$this->largePayloadMessageExtension->isS3ReceiptHandle($receipt[self::RECEIPT_HANDLE])) {
@@ -239,7 +234,9 @@ class SqsClient extends AbstractAwsClient
                 continue;
             }
 
-            $this->largePayloadMessageExtension->deleteMessageFromS3($receipt[self::RECEIPT_HANDLE]);
+            if (isset($receipt[self::ID])) {
+                $s3ReceiptHandlesById[$receipt[self::ID]] = $receipt[self::RECEIPT_HANDLE];
+            }
 
             $originalReceiptHandle = $this->largePayloadMessageExtension->getOriginalReceiptHandle(
                 $receipt[self::RECEIPT_HANDLE]
@@ -253,7 +250,13 @@ class SqsClient extends AbstractAwsClient
         $args[self::ENTRIES] = $originalReceipts;
 
         /** @noinspection PhpUndefinedMethodInspection */
-        return parent::deleteMessageBatchAsync($args);
+        return parent::deleteMessageBatchAsync($args)->then(
+            function (Result $result) use ($s3ReceiptHandlesById): Result {
+                $this->deleteSuccessfulS3Messages($result, $s3ReceiptHandlesById);
+
+                return $result;
+            }
+        );
     }
 
     /**
@@ -269,6 +272,7 @@ class SqsClient extends AbstractAwsClient
         }
 
         $originalReceipts = [];
+        $s3ReceiptHandlesById = [];
 
         foreach ($args[self::ENTRIES] as $receipt) {
             if (!$this->largePayloadMessageExtension->isS3ReceiptHandle($receipt[self::RECEIPT_HANDLE])) {
@@ -276,7 +280,9 @@ class SqsClient extends AbstractAwsClient
                 continue;
             }
 
-            $this->largePayloadMessageExtension->deleteMessageFromS3($receipt[self::RECEIPT_HANDLE]);
+            if (isset($receipt['Id'])) {
+                $s3ReceiptHandlesById[$receipt['Id']] = $receipt[self::RECEIPT_HANDLE];
+            }
 
             $originalReceiptHandle = $this->largePayloadMessageExtension->getOriginalReceiptHandle(
                 $receipt[self::RECEIPT_HANDLE]
@@ -290,7 +296,82 @@ class SqsClient extends AbstractAwsClient
         $args[self::ENTRIES] = $originalReceipts;
 
         /** @noinspection PhpUndefinedMethodInspection */
-        return parent::deleteMessageBatch($args);
+        $result = parent::deleteMessageBatch($args);
+
+        $this->deleteSuccessfulS3Messages($result, $s3ReceiptHandlesById);
+
+        return $result;
+    }
+
+
+    /**
+     * @param array $message
+     *
+     * @return array|null
+     */
+    private function resolveLargePayloadMessage(array $message): ?array
+    {
+        $decodedBody = json_decode($message[self::BODY], true);
+        if (!is_array($decodedBody)) {
+            return $message;
+        }
+
+        $messageS3Pointer = $this->largePayloadMessageExtension
+            ->messageS3PointerFromMessageBody($decodedBody);
+
+        if ($messageS3Pointer === null) {
+            return $message;
+        }
+
+        try {
+            $message[self::BODY] = $this->largePayloadMessageExtension->fetchMessageFromS3($messageS3Pointer);
+            $message[self::RECEIPT_HANDLE] = $this->largePayloadMessageExtension->embedS3PointerInReceiptHandle(
+                $message[self::RECEIPT_HANDLE],
+                $messageS3Pointer
+            );
+        } catch (\Aws\S3\Exception\S3Exception $exception) {
+            if ($exception->getAwsErrorCode() === 'NoSuchKey') {
+                if ($this->logger !== null) {
+                    $this->logger->warning(
+                        'S3 payload missing for SQS message; deleting message from queue.',
+                        [
+                            'messageId' => $message['MessageId'] ?? null,
+                            'bucket' => $messageS3Pointer->getS3BucketName(),
+                            'key' => $messageS3Pointer->getS3Key(),
+                        ]
+                    );
+                }
+
+                $this->deleteMessage(
+                    [
+                        self::RECEIPT_HANDLE => $message[self::RECEIPT_HANDLE],
+                    ]
+                );
+
+                return null;
+            }
+
+            throw $exception;
+        }
+
+        return $message;
+    }
+
+
+    /**
+     * @param \Aws\Result $result
+     * @param array       $s3ReceiptHandlesById
+     *
+     * @return void
+     */
+    private function deleteSuccessfulS3Messages(\Aws\Result $result, array $s3ReceiptHandlesById): void
+    {
+        foreach ($result->get('Successful') ?? [] as $successfulEntry) {
+            $entryId = $successfulEntry['Id'] ?? null;
+            if ($entryId !== null && isset($s3ReceiptHandlesById[$entryId])) {
+                $this->largePayloadMessageExtension->deleteMessageFromS3($s3ReceiptHandlesById[$entryId]);
+            }
+        }
     }
 
     /**

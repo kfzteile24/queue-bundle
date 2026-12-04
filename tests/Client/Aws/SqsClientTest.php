@@ -3,8 +3,13 @@
 namespace Kfz24\QueueBundle\Tests\Client\Aws;
 
 use Aws\AwsClient;
+use Aws\Command;
 use Aws\Result;
+use Aws\S3\Exception\S3Exception;
 use Aws\Sns\MessageValidator;
+use JMS\Serializer\SerializerInterface;
+use Kfz24\QueueBundle\Client\Aws\LargePayloadMessageExtension;
+use Kfz24\QueueBundle\Client\Aws\MessageS3Pointer;
 use Kfz24\QueueBundle\Client\Aws\SqsClient;
 
 class SqsClientTest extends \PHPUnit_Framework_TestCase
@@ -22,7 +27,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $snsMessage = $this->getSnsMessage(self::MESSAGE_CONTENT);
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$this->getSqsMessage($snsMessage)]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->setValidator($this->getValidatorMock(true));
 
         $this->assertEquals([
@@ -35,11 +40,11 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $snsMessage = $this->getSqsMessage($this->getSnsMessage(self::MESSAGE_CONTENT));
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$snsMessage]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->setValidator($this->getValidatorMock(false));
 
         $this->assertEquals([
-            'Messages' => [$snsMessage]
+            'Messages' => []
         ], $client->receive());
     }
 
@@ -48,7 +53,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $snsMessage = $this->getSqsMessage($this->getSnsMessage(self::MESSAGE_CONTENT));
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$snsMessage]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
 
         $this->assertEquals([
             'Messages' => [$snsMessage]
@@ -60,7 +65,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $sqsMessage = $this->getSqsMessage(self::MESSAGE_CONTENT);
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$sqsMessage]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
 
         $this->assertEquals([
             'Messages' => [$sqsMessage]
@@ -73,7 +78,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
         $sqsMessage = $this->getSqsMessage(self::MESSAGE_CONTENT);
         $awsClient = $this->getReceivingAwsClientMock(['Messages' => [$sqsMessage, $this->getSqsMessage($snsMessage)]]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->setValidator($this->getValidatorMock(true));
 
         $this->assertEquals([
@@ -94,9 +99,121 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
                 'QueueUrl' => self::RESOURCE
             ]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->send($message);
     }
+
+    public function testReceiveSkipsMessageWhenS3KeyIsMissing()
+    {
+        $missingMessage = $this->getSqsMessage(['s3BucketName' => 'bucket', 's3Key' => 'missing-key']);
+        $validMessage = $this->getSqsMessage(self::MESSAGE_CONTENT);
+
+        $awsClient = $this
+            ->getMockBuilder(AwsClient::class)
+            ->disableOriginalConstructor()
+            ->setMethods(['receiveMessage', 'deleteMessage'])
+            ->getMock();
+
+        $awsClient
+            ->expects($this->once())
+            ->method('receiveMessage')
+            ->with(['QueueUrl' => self::RESOURCE])
+            ->willReturn(['Messages' => [$missingMessage, $validMessage]]);
+
+        $awsClient
+            ->expects($this->once())
+            ->method('deleteMessage')
+            ->with([
+                'ReceiptHandle' => $missingMessage['ReceiptHandle'],
+                'QueueUrl' => self::RESOURCE,
+            ]);
+
+        $pointer = new MessageS3Pointer('bucket', 'missing-key');
+
+        $largePayloadExtension = $this
+            ->getMockBuilder(LargePayloadMessageExtension::class)
+            ->disableOriginalConstructor()
+            ->getMock();
+
+        $largePayloadExtension
+            ->method('messageS3PointerFromMessageBody')
+            ->willReturnOnConsecutiveCalls($pointer, null);
+
+        $s3Exception = new S3Exception(
+            'Not Found',
+            new Command('GetObject'),
+            ['code' => 'NoSuchKey']
+        );
+
+        $largePayloadExtension
+            ->expects($this->once())
+            ->method('fetchMessageFromS3')
+            ->with($pointer)
+            ->willThrowException($s3Exception);
+
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
+        $client->setLargePayloadMessageExtension($largePayloadExtension);
+
+        $this->assertEquals([
+            'Messages' => [$validMessage],
+        ], $client->receive());
+    }
+
+    public function testDeleteMessageBatchDeletesS3OnlyForSuccessfulEntries()
+    {
+        $awsClient = $this
+            ->getMockBuilder(AwsClient::class)
+            ->disableOriginalConstructor()
+            ->setMethods(['deleteMessageBatch'])
+            ->getMock();
+
+        $awsClient
+            ->expects($this->once())
+            ->method('deleteMessageBatch')
+            ->with([
+                'QueueUrl' => self::RESOURCE,
+                'Entries' => [
+                    ['Id' => 'id-1', 'ReceiptHandle' => 'orig-1'],
+                    ['Id' => 'id-2', 'ReceiptHandle' => 'orig-2'],
+                ],
+            ])
+            ->willReturn(new Result([
+                'Successful' => [['Id' => 'id-1']],
+                'Failed' => [['Id' => 'id-2']],
+            ]));
+
+        $largePayloadExtension = $this
+            ->getMockBuilder(LargePayloadMessageExtension::class)
+            ->disableOriginalConstructor()
+            ->getMock();
+
+        $largePayloadExtension
+            ->method('isS3ReceiptHandle')
+            ->willReturn(true);
+
+        $largePayloadExtension
+            ->method('getOriginalReceiptHandle')
+            ->willReturnMap([
+                ['s3-handle-1', 'orig-1'],
+                ['s3-handle-2', 'orig-2'],
+            ]);
+
+        $largePayloadExtension
+            ->expects($this->once())
+            ->method('deleteMessageFromS3')
+            ->with('s3-handle-1');
+
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
+        $client->setLargePayloadMessageExtension($largePayloadExtension);
+
+        $client->deleteMessageBatch([
+            'Entries' => [
+                ['Id' => 'id-1', 'ReceiptHandle' => 's3-handle-1'],
+                ['Id' => 'id-2', 'ReceiptHandle' => 's3-handle-2'],
+            ],
+        ]);
+    }
+
 
     public function testSendMessageArbitraryArray()
     {
@@ -110,7 +227,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
                 'QueueUrl' => self::RESOURCE
             ]);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->send(self::MESSAGE_CONTENT);
     }
 
@@ -127,7 +244,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
                 'QueueUrl' => self::RESOURCE
             ], $message));
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->send($message);
     }
 
@@ -146,7 +263,7 @@ class SqsClientTest extends \PHPUnit_Framework_TestCase
             ->method('sendMessage')
             ->with($message);
 
-        $client = new SqsClient($awsClient, self::RESOURCE);
+        $client = new SqsClient($awsClient, $this->getMockBuilder(SerializerInterface::class)->getMock(), self::RESOURCE);
         $client->send($message);
     }
 

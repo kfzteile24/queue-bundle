@@ -7,10 +7,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v2
+      - name: Setup PHP
+        uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
+        with:
+          php-version: '7.3'
       - name: Run Unit Tests
         run: |
-          echo ${{ secrets.GH_TOKEN }}
           mkdir -pv /home/${USER}/.composer
-          echo "{\"github-oauth\": {\"github.com\": \"${{ secrets.GH_TOKEN }}\"}}" > /home/${USER}/.composer/auth.json
-          composer install --no-scripts --ignore-platform-reqs  # ignore-reqs because we run on bare ubuntu and we do not care about vendor dependencies here
-          vendor/bin/phpunit
+          echo "{\"github-oauth\": {\"github.com\": \"${{ secrets.GITHUB_TOKEN }}\"}}" > /home/${USER}/.composer/auth.json
+          composer install --no-scripts --no-security-blocking
+          AWS_SUPPRESS_PHP_DEPRECATION_WARNING=true php -d error_reporting="E_ALL & ~E_DEPRECATED" vendor/bin/phpunit
